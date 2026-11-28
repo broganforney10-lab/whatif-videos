@@ -1,0 +1,13 @@
+# Paste these one at a time INSIDE Claude Code, then restart Claude Code.
+
+/plugin install superpowers@claude-plugins-official
+
+/plugin marketplace add thedotmack/claude-mem
+/plugin install claude-mem
+
+/plugin marketplace add mvanhorn/last30days-skill
+/plugin install last30days@last30days-skill
+
+# Optional, needs an account:
+# Bland (phone provider from the reel):  see https://docs.bland.ai/integrations/mcp/claude-code
+# Composio (1000+ apps):  claude mcp add --scope user --transport http composio https://connect.composio.dev/mcp --header "x-consumer-api-key: YOUR_KEY"
