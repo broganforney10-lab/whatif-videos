@@ -266,7 +266,8 @@ def build_v2(vid):
                                        ("shrink" if neg else "float"), s=0.7 if j % 2 == 0 else 0.6))
                 if SHAKE[level]:
                     sh["shake"] = SHAKE[level]
-                if cam not in (CAMS_V2["topdown"], CAMS_V2["wide"]) and (seed // 5) % 3:
+                far = min(abs(cam["from"][2]), abs(cam["to"][2])) >= 4 and cam is not CAMS_V2["topdown"]
+                if far and (seed // 5) % 3:  # off-centre only on wider shots, or the character leaves frame
                     sh["offset"] = [[0, -0.9, 0.9][(seed // 5) % 3], 0]  # rule-of-thirds framing
                 if cam is CAMS_V2["walkcam"] and pose != "shock":
                     sh["pose"], sh["walk"] = "walk", [[1.4, -1.2], [0, 0.6]]
