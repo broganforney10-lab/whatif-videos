@@ -129,7 +129,43 @@ def prep_bridges():
                 "mouth": mouth_track(f"{repo}/build/bridges/voice.wav", total)})
 
 
+V2_SRC = os.path.normpath(f"{HERE}/../series/build_v2")  # written by series/make_v2.py
+
+
+def prep_v2(slug):
+    """Hook-v2 video: variable-length scenes (one per spoken line), hook text for the opening slam."""
+    vid, src = f"v2-{slug}", f"{V2_SRC}/{slug}"
+    log = json.load(open(f"{src}/lines.json"))
+    meta = json.load(open(f"{src}/meta.json"))
+    total = int(round(meta["length_s"] * FPS))
+    n = len(log)
+    scenes = []
+    for i, e in enumerate(log):
+        f0 = 0 if i == 0 else int(round(e["start"] * FPS))
+        f1 = total if i == n - 1 else int(round(log[i + 1]["start"] * FPS))
+        mood = {"hook": "shock", "setup": "point", "closer": "think"}.get(e["role"]) or \
+            mood_for(i, n + 1, e["kicker"], e["headline"])
+        scenes.append({"from": f0, "dur": f1 - f0, "kicker": e["kicker"], "headline": e["headline"],
+                       "sub": "", "mood": mood, "role": e["role"]})
+    lines = [(e["text"], max(0, e["start"] - 0.05), e["end"] + 0.12) for e in log]
+    os.makedirs(f"{HERE}/public/audio", exist_ok=True)
+    subprocess.run(["cp", f"{src}/audio.m4a", f"{HERE}/public/audio/{vid}.m4a"], check=True)
+    hook = log[0]
+    write(vid, {"id": vid, "emoji": meta.get("emoji", ""), "subject": meta["subject"], "durationInFrames": total,
+                "audio": f"audio/{vid}.m4a", "scenes": scenes, "words": words_for(f"{src}/voice.wav", lines),
+                "mouth": mouth_track(f"{src}/voice.wav", total), "v2": True,
+                "hook": {"text": hook["text"], "end": hook["end"]},
+                "label": f"WHAT IF EVERY {meta['subject']} VANISHED?"})
+    os.makedirs(f"{HERE}/out3d", exist_ok=True)
+    meta["video"] = f"out3d/{vid}-3d.mp4"
+    json.dump(meta, open(f"{HERE}/out3d/{vid}.meta.json", "w"), indent=1, ensure_ascii=False)
+
+
 if __name__ == "__main__":
+    if "--v2" in sys.argv:
+        for s in [a for a in sys.argv[1:] if not a.startswith("--")]:
+            prep_v2(s)
+        raise SystemExit(0)
     want = set(sys.argv[1:])
     T, scenes_for = load_topics()
     if not want or "bridges" in want:

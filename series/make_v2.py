@@ -86,7 +86,7 @@ def build(t):
     json.dump(log, open(f"{d}/lines.json", "w"), indent=1, ensure_ascii=False)
     chosen = R.pick_hook(t["hooks"])
     hk = lambda h: dict(text=h[0], shock=h[1], curiosity=h[2], clarity=h[3], total=R.score(h))
-    meta = dict(version=R.VERSION, channel=CHANNEL, topic=t["slug"], subject=t["subject"],
+    meta = dict(version=R.VERSION, channel=CHANNEL, topic=t["slug"], subject=t["subject"], emoji=t["emoji"],
                 chosen_hook=hk(chosen), other_hooks=[hk(h) for h in t["hooks"] if h is not chosen],
                 hook_ends_at_s=log[0]["end"], length_s=total, lines=len(log), closer=t["closer"],
                 voice=dict(name=mv.VOICE, hook_speed=HOOK_SPEED, body_speed=BODY_SPEED),
