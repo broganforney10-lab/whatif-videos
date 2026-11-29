@@ -185,10 +185,18 @@ CAMS_V2 = dict(CAMS,
     slam={"from": [0, 1.75, 3.6], "to": [0, 1.62, 2.15], "look": [0, 1.5, 0], "fov": 50},
     whip={"from": [3.2, 1.9, 2.6], "to": [-1.2, 1.7, 2.4], "look": [0, 1.4, 0], "lookTo": [0, 1.5, 0]},
     rise={"from": [0, 0.5, 2.6], "to": [0, 2.9, 4.2], "look": [0, 1.6, 0]},
+    wide={"from": [-2, 4.6, 11], "to": [2, 4.0, 9.5], "look": [0, 1.2, -3], "fov": 38},
+    tele={"from": [-2.5, 1.8, 15], "to": [2.5, 1.7, 14], "look": [0, 1.5, 0], "fov": 16},
+    ground={"from": [-1.6, 0.3, 2.3], "to": [1.4, 0.35, 2.6], "look": [0, 1.9, 0], "fov": 68},
+    topdown={"from": [0.6, 5.2, 4.2], "to": [-0.4, 4.6, 3.6], "look": [0, 1.2, 0], "fov": 44},  # high angle, face visible
+    dutch={"from": [1.3, 1.7, 3.8], "to": [0.5, 1.65, 2.6], "look": [0, 1.6, 0], "roll": 0.2},
+    dutchL={"from": [-1.3, 1.7, 3.8], "to": [-0.5, 1.65, 2.6], "look": [0, 1.6, 0], "roll": -0.2},
 )
 # camera moves from calm to aggressive as the stakes escalate
-ESCALATE = [["dolly", "orbitL", "low"], ["orbitR", "crane", "walkcam"], ["push", "whip", "rise", "low"],
-            ["slam", "whip", "push"]]
+ESCALATE = [["wide", "dolly", "tele", "orbitL"], ["orbitR", "crane", "walkcam", "ground", "topdown", "tele"],
+            ["push", "whip", "rise", "dutch", "ground", "dutchL"], ["slam", "whip", "dutch", "dutchL", "push"]]
+SHAKE = [0, 0, 0.015, 0.03]  # handheld shake grows with the stakes
+PALETTE_NAMES = ["day", "golden", "dusk"]
 
 
 def lift(cam, dy=0.6):
@@ -208,7 +216,9 @@ def split_frames(f0, dur):
 def build_v2(vid):
     """Hook-v2 shot list: motion on frame 0, a cut at least every 2.2 s, escalating camera, looping end."""
     d = json.load(open(f"{HERE}/public/data/{vid}.json"))
-    sets = CATS[category(vid)][0]
+    base_sets = CATS[category(vid)][0]
+    off = h(vid + "sets") % len(base_sets)  # each video starts in a different set
+    sets = base_sets[off:] + base_sets[:off]
     hat, coat = LOOKS[h(vid) % len(LOOKS)]
     topic = d["emoji"] or "❓"
     words = d["words"]
@@ -247,11 +257,17 @@ def build_v2(vid):
             for j in range(len(parts)):
                 seed = h(vid + str(i) + str(j))
                 cam = CAMS_V2[ESCALATE[level][seed % len(ESCALATE[level])]]
+                if j > 0 and len(seq) and cam is seq[-1]["cam"]:  # never repeat the same move back to back
+                    cam = CAMS_V2[ESCALATE[level][(seed + 1) % len(ESCALATE[level])]]
                 neg = pose in ("sad", "shock")
                 sh = dict(base, pose=pose if j % 2 == 0 else ("think" if pose == "point" else pose),
                           heading=[0, 0.3, -0.3][seed % 3], cam=cam,
                           props=spread(es[:3] if j % 2 == 0 else es[:2], anim="grow" if j % 2 == 0 else
                                        ("shrink" if neg else "float"), s=0.7 if j % 2 == 0 else 0.6))
+                if SHAKE[level]:
+                    sh["shake"] = SHAKE[level]
+                if cam not in (CAMS_V2["topdown"], CAMS_V2["wide"]) and (seed // 5) % 3:
+                    sh["offset"] = [[0, -0.9, 0.9][(seed // 5) % 3], 0]  # rule-of-thirds framing
                 if cam is CAMS_V2["walkcam"] and pose != "shock":
                     sh["pose"], sh["walk"] = "walk", [[1.4, -1.2], [0, 0.6]]
                 if st == "store":
@@ -265,7 +281,8 @@ def build_v2(vid):
             sh.update({"from": f, "dur": n})
             shots.append(sh)
     return {"id": vid, "durationInFrames": d["durationInFrames"], "audio": d["audio"], "shots": shots,
-            "words": words, "mouth": d["mouth"], "v2": True, "hook": d["hook"], "label": d["label"]}
+            "words": words, "mouth": d["mouth"], "v2": True, "hook": d["hook"], "label": d["label"],
+            "palette": PALETTE_NAMES[h(vid + "pal") % len(PALETTE_NAMES)]}
 
 
 if __name__ == "__main__":

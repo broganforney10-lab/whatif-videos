@@ -17,6 +17,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { Pose, Toon } from "./Toon";
+import { Atmos, Backdrop, Crowd, Dressing, INDOOR, Lights, PaletteName, paletteFor, Traffic } from "./Look";
 import {
   Cloud,
   Emoji,
@@ -45,7 +46,9 @@ export type Shot = {
   poseAt?: number; // switch to pose2 at poseAt (0..1 of the shot)
   walk?: [[number, number], [number, number]]; // x,z start -> end
   heading?: number;
-  cam: { from: V3; to: V3; look: V3; lookTo?: V3; fov?: number };
+  cam: { from: V3; to: V3; look: V3; lookTo?: V3; fov?: number; roll?: number };
+  shake?: number; // v2: handheld shake amplitude
+  offset?: [number, number]; // v2: character x,z (off-centre framing)
   props?: Prop3D[];
   fill?: [number, number]; // store shelf fill, start -> end
   wilt?: [number, number]; // meadow wilt, start -> end
@@ -65,6 +68,7 @@ export type StoryData = {
   v2?: boolean;
   hook?: { text: string; end: number };
   label?: string;
+  palette?: PaletteName;
 };
 
 const fonts = loadFont({
@@ -89,18 +93,20 @@ const lerp3 = (a: V3, b: V3, k: number): V3 => [
   a[2] + (b[2] - a[2]) * k,
 ];
 
-const CameraRig: React.FC<{ pos: V3; look: V3; fov: number }> = ({
+const CameraRig: React.FC<{ pos: V3; look: V3; fov: number; roll?: number }> = ({
   pos,
   look,
   fov,
+  roll = 0,
 }) => {
   const camera = useThree((s) => s.camera) as import("three").PerspectiveCamera;
   useLayoutEffect(() => {
     camera.position.set(...pos);
     camera.fov = fov;
     camera.lookAt(...look);
+    if (roll) camera.rotateZ(roll);
     camera.updateProjectionMatrix();
-  }, [camera, pos, look, fov]);
+  }, [camera, pos, look, fov, roll]);
   return null;
 };
 
@@ -524,7 +530,11 @@ export const Story3D: React.FC<StoryData> = (d) => {
   const t = local / fps;
   const k = Math.min(1, local / shot.dur);
   const ek = ease(k);
-  const cam = lerp3(shot.cam.from, shot.cam.to, ek);
+  const cam0 = lerp3(shot.cam.from, shot.cam.to, ek);
+  const sh = shot.shake ?? 0;
+  const cam: V3 = sh
+    ? [cam0[0] + Math.sin(frame * 1.7) * sh, cam0[1] + Math.sin(frame * 2.3 + 1) * sh * 0.7, cam0[2]]
+    : cam0;
   const look = lerp3(shot.cam.look, shot.cam.lookTo ?? shot.cam.look, ek);
   const walk = shot.walk;
   const pos: V3 = walk
@@ -533,10 +543,14 @@ export const Story3D: React.FC<StoryData> = (d) => {
         0,
         walk[0][1] + (walk[1][1] - walk[0][1]) * ek,
       ]
-    : [0, 0, 0];
+    : shot.offset
+      ? [shot.offset[0], 0, shot.offset[1]]
+      : [0, 0, 0];
   const heading = walk
     ? Math.atan2(walk[1][0] - walk[0][0], walk[1][1] - walk[0][1])
-    : (shot.heading ?? 0);
+    : d.v2 // v2: always turn toward the camera so the face is visible, plus a small natural angle
+      ? Math.atan2(cam[0] - pos[0], cam[2] - pos[2]) + (shot.heading ?? 0) * 0.3
+      : (shot.heading ?? 0);
   const pose = shot.pose2 && k >= (shot.poseAt ?? 0.5) ? shot.pose2 : shot.pose;
   const mouth = d.mouth[Math.min(frame, d.mouth.length - 1)] ?? 0;
   // v1 dips to black between shots; v2 uses hard cuts (no black frames) plus a flash on the hook
@@ -545,7 +559,11 @@ export const Story3D: React.FC<StoryData> = (d) => {
     : interpolate(local, [0, 4], [0, 1], { extrapolateRight: "clamp" });
   const flash = d.v2 && shot.flash ? interpolate(local, [0, 6], [0.5, 0], { extrapolateRight: "clamp" }) : 0;
   const chunks = React.useMemo(() => (d.v2 ? chunkWords(d.words, (d.hook?.end ?? 0) + 0.05) : []), [d]);
-  const [top, bottom] = SKY[shot.set];
+  const pal = paletteFor(shot.set, d.palette ?? "day");
+  const indoor = INDOOR.has(shot.set);
+  const [top, bottom] = d.v2 && !indoor ? pal.sky : SKY[shot.set];
+  const time = frame / fps;
+  const seed = `${d.id}${shot.set}`;
 
   return (
     <AbsoluteFill style={{ background: `linear-gradient(${top}, ${bottom})` }}>
@@ -554,27 +572,43 @@ export const Story3D: React.FC<StoryData> = (d) => {
         height={height}
         shadows
         gl={{ antialias: true, preserveDrawingBuffer: true }}
+        style={d.v2 ? { filter: "contrast(1.08) saturate(1.2)" } : undefined}
       >
-        <CameraRig pos={cam} look={look} fov={shot.cam.fov ?? 45} />
-        <fog attach="fog" args={[bottom, 14, 40]} />
-        <hemisphereLight args={["#ffffff", "#8a7a5a", 0.9]} />
-        <directionalLight
-          position={[6, 10, 6]}
-          intensity={1.5}
-          castShadow
-          shadow-mapSize={[1024, 1024]}
-          shadow-camera-left={-10}
-          shadow-camera-right={10}
-          shadow-camera-top={10}
-          shadow-camera-bottom={-10}
-        />
+        <CameraRig pos={cam} look={look} fov={shot.cam.fov ?? 45} roll={shot.cam.roll} />
+        <fog attach="fog" args={d.v2 ? [bottom, 22, 70] : [bottom, 14, 40]} />
+        {d.v2 ? (
+          <Lights p={pal} indoor={indoor} />
+        ) : (
+          <>
+            <hemisphereLight args={["#ffffff", "#8a7a5a", 0.9]} />
+            <directionalLight
+              position={[6, 10, 6]}
+              intensity={1.5}
+              castShadow
+              shadow-mapSize={[1024, 1024]}
+              shadow-camera-left={-10}
+              shadow-camera-right={10}
+              shadow-camera-top={10}
+              shadow-camera-bottom={-10}
+            />
+          </>
+        )}
         <SetPiece shot={shot} k={k} t={t} />
+        {d.v2 && (
+          <>
+            <Backdrop set={shot.set} p={pal} seed={seed} />
+            <Dressing set={shot.set} seed={seed} />
+            <Crowd set={shot.set} seed={seed} time={time} />
+            <Traffic set={shot.set} seed={seed} time={time} />
+            <Atmos set={shot.set} seed={seed} time={time} />
+          </>
+        )}
         <Toon
           t={t}
           pose={walk && pose === shot.pose ? "walk" : pose}
           mouth={mouth}
           position={pos}
-          heading={walk ? heading : (shot.heading ?? 0)}
+          heading={heading}
           hat={shot.hat ?? "straw"}
           coat={shot.coat ?? "#c8352e"}
           prop={
@@ -587,6 +621,12 @@ export const Story3D: React.FC<StoryData> = (d) => {
           <PropAnim key={i} p={p} k={k} t={t} i={i} />
         ))}
       </ThreeCanvas>
+      {d.v2 && (
+        <>
+          <AbsoluteFill style={{ background: pal.tint }} />
+          <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.38) 100%)" }} />
+        </>
+      )}
       <AbsoluteFill style={{ background: "#000", opacity: 1 - fade }} />
       {flash > 0 && <AbsoluteFill style={{ background: "#fff", opacity: flash }} />}
       {d.v2 ? (
