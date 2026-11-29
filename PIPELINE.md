@@ -20,3 +20,28 @@ This branch holds everything used to make and schedule the channel's Shorts.
 ## Where the finished videos are
 
 Branch `media`: `videos/` (original style), `videos2d/` (2D character), `videos3d/` (3D story, the scheduled ones).
+
+## Hook-v2 videos (new style, from Nov 2026)
+
+Built to fix low "stayed to watch" (43% on the old style). Rules live in `series/script_rules.py`.
+
+1. **Script:** add a topic to `series/topics_v2.py` with `add2(...)`:
+   - 3 hook options, each with shock, curiosity and clarity scores. The highest total is used.
+   - An optional stakes line.
+   - 4–6 beats that escalate, each bigger than the last.
+   - A specific yes/no closing question.
+
+   Check the scripts with `python3 series/script_rules.py`. It rejects "What if…" openers, hooks over 10 words, generic CTAs, and scripts estimated outside 20–40 s.
+2. **Voice:** `KOKORO_DIR=... <kokoro python> series/make_v2.py <slug>`.
+   - Each line keeps its natural length.
+   - The hook is read at speed 1.15, the rest at 1.10.
+   - The video ends 0.8 s after the last line.
+   - Writes `series/build_v2/<slug>/` (voice, audio, line timings, `meta.json`).
+3. **Prep:** from `3d/`, run `<.venv python> prep.py --v2 <slug>`. This writes `public/data/v2-<slug>.json` and `out3d/v2-<slug>.meta.json`.
+4. **Shots:** `python3 gen_story.py v2-<slug> --force`.
+   - Frame 0 is a fast push-in while the topic object vanishes.
+   - The longest shot is 2.2 s, and the camera gets more intense across the beats.
+   - The last shot loops back to the first.
+5. **Render:** `COMP=Story3D DATA=public/story OUT=out3d SUF=-3d node render.mjs v2-<slug>`.
+
+`meta.json` has `version: "hook-v2"`, the chosen hook, the 2 other hooks with scores, the length and the voice settings. Compare "stayed to watch" for these videos against the 43% baseline.
