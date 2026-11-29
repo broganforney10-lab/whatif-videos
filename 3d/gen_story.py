@@ -215,6 +215,17 @@ def lift(cam, dy=0.6):
     return c
 
 
+def eye_level(cam, look_y=1.3):
+    """Photo backdrops: keep the camera near eye level so the real place (horizon, buildings) fills
+    the frame instead of the ground. A higher look_y sits the character lower in frame."""
+    c = dict(cam, **{"from": [cam["from"][0], min(1.45, max(0.9, cam["from"][1])), cam["from"][2]],
+                     "to": [cam["to"][0], min(1.45, max(0.9, cam["to"][1])), cam["to"][2]]})
+    c["look"] = [cam["look"][0], look_y, cam["look"][2]]
+    if "lookTo" in cam:
+        c["lookTo"] = [cam["lookTo"][0], look_y, cam["lookTo"][2]]
+    return c
+
+
 def split_frames(f0, dur):
     n = max(1, -(-dur // MAX_SHOT))
     edges = [f0 + round(dur * i / n) for i in range(n + 1)]
@@ -286,12 +297,16 @@ def build_v2(vid):
                 if pose == "cheer" and j == 0:
                     sh["held"] = es[0]
                 seq.append(sh)
-        for sh, (f, n) in zip(seq, parts):
-            sh.update({"from": f, "dur": n})
+        for j, (sh, (f, n)) in enumerate(zip(seq, parts)):
+            # each shot faces a different part of the 360° backdrop; hook and closer match for the loop
+            yaw = 0.6 if sc["role"] in ("hook", "closer") else (h(vid + str(i) + str(j) + "yaw") % 628) / 100
+            # while the hook text is on screen, aim higher so the character sits below it
+            sh.update({"from": f, "dur": n, "yaw": yaw,
+                       "cam": eye_level(sh["cam"], 2.0 if sc["role"] == "hook" else 1.3)})
             shots.append(sh)
     return {"id": vid, "durationInFrames": d["durationInFrames"], "audio": d["audio"], "shots": shots,
             "words": words, "mouth": d["mouth"], "v2": True, "hook": d["hook"], "label": d["label"],
-            "palette": PALETTE_NAMES[h(vid + "pal") % len(PALETTE_NAMES)]}
+            "palette": PALETTE_NAMES[h(vid + "pal") % len(PALETTE_NAMES)], "photo": True}
 
 
 if __name__ == "__main__":

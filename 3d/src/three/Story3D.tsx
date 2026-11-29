@@ -16,7 +16,10 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import * as THREE from "three";
 import { Pose, Toon } from "./Toon";
+import { Guy2D } from "./Guy2D";
+import { CelOutline, PhotoBackdrop, ShadowCatcher, usePhotoBackdrops } from "./Cartoon";
 import { Atmos, Backdrop, Crowd, Dressing, INDOOR, Lights, PaletteName, paletteFor, Traffic } from "./Look";
 import {
   Cloud,
@@ -49,6 +52,7 @@ export type Shot = {
   cam: { from: V3; to: V3; look: V3; lookTo?: V3; fov?: number; roll?: number };
   shake?: number; // v2: handheld shake amplitude
   offset?: [number, number]; // v2: character x,z (off-centre framing)
+  yaw?: number; // photo look: which way the 360° backdrop faces in this shot (radians)
   props?: Prop3D[];
   fill?: [number, number]; // store shelf fill, start -> end
   wilt?: [number, number]; // meadow wilt, start -> end
@@ -69,6 +73,7 @@ export type StoryData = {
   hook?: { text: string; end: number };
   label?: string;
   palette?: PaletteName;
+  photo?: boolean; // cel-shaded, outlined cartoon over real 360° photo backdrops
 };
 
 const fonts = loadFont({
@@ -521,6 +526,7 @@ const TopicLabel: React.FC<{ text: string }> = ({ text }) => (
 
 export const Story3D: React.FC<StoryData> = (d) => {
   useAssetsReady();
+  usePhotoBackdrops(Array.from(new Set(d.shots.map((s) => s.set))), !!d.photo);
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const shot =
@@ -572,11 +578,21 @@ export const Story3D: React.FC<StoryData> = (d) => {
         height={height}
         shadows
         gl={{ antialias: true, preserveDrawingBuffer: true }}
-        style={d.v2 ? { filter: "contrast(1.08) saturate(1.2)" } : undefined}
+        style={d.v2 && !d.photo ? { filter: "contrast(1.08) saturate(1.2)" } : undefined}
+        flat={!!d.photo}
       >
         <CameraRig pos={cam} look={look} fov={shot.cam.fov ?? 45} roll={shot.cam.roll} />
-        <fog attach="fog" args={d.v2 ? [bottom, 22, 70] : [bottom, 14, 40]} />
-        {d.v2 ? (
+        {!d.photo && <fog attach="fog" args={d.v2 ? [bottom, 22, 70] : [bottom, 14, 40]} />}
+        {d.photo ? (
+          <>
+            <hemisphereLight args={["#ffffff", "#9a8f80", 1.25]} />
+            <directionalLight position={[4, 9, 7]} intensity={1.6} castShadow shadow-mapSize={[2048, 2048]}
+              shadow-camera-left={-8} shadow-camera-right={8} shadow-camera-top={8} shadow-camera-bottom={-8} />
+            <PhotoBackdrop set={shot.set} yaw={shot.yaw ?? 0} />
+            <ShadowCatcher />
+            <CelOutline />
+          </>
+        ) : d.v2 ? (
           <Lights p={pal} indoor={indoor} />
         ) : (
           <>
@@ -593,8 +609,8 @@ export const Story3D: React.FC<StoryData> = (d) => {
             />
           </>
         )}
-        <SetPiece shot={shot} k={k} t={t} />
-        {d.v2 && (
+        {!d.photo && <SetPiece shot={shot} k={k} t={t} />}
+        {d.v2 && !d.photo && (
           <>
             <Backdrop set={shot.set} p={pal} seed={seed} />
             <Dressing set={shot.set} seed={seed} />
@@ -603,7 +619,7 @@ export const Story3D: React.FC<StoryData> = (d) => {
             <Atmos set={shot.set} seed={seed} time={time} />
           </>
         )}
-        <Toon
+        {!d.photo && <Toon
           t={t}
           pose={walk && pose === shot.pose ? "walk" : pose}
           mouth={mouth}
@@ -616,14 +632,36 @@ export const Story3D: React.FC<StoryData> = (d) => {
               <Emoji ch={shot.held} pos={[0, 0.1, 0]} s={0.55} />
             ) : undefined
           }
-        />
+        />}
         {(shot.props ?? []).map((p, i) => (
           <PropAnim key={i} p={p} k={k} t={t} i={i} />
         ))}
       </ThreeCanvas>
+      {d.photo && (() => {
+        // place the 2D cartoon where the 3D character would stand: project feet and head-top
+        const c = new THREE.PerspectiveCamera(shot.cam.fov ?? 45, width / height, 0.1, 200);
+        c.position.set(...cam);
+        c.lookAt(...look);
+        if (shot.cam.roll) c.rotateZ(shot.cam.roll);
+        c.updateMatrixWorld();
+        const pr = (p: V3) => {
+          const v = new THREE.Vector3(...p).project(c);
+          return [((v.x + 1) / 2) * width, ((1 - v.y) / 2) * height, v.z];
+        };
+        const feet = pr(pos);
+        const top = pr([pos[0], 2.15, pos[2]]);
+        if (feet[2] > 1) return null; // behind the camera
+        const h = ((feet[1] - top[1]) * 700) / 640;
+        const w = (h * 400) / 700;
+        return (
+          <Guy2D pose={walk && pose === shot.pose ? "walk" : pose} t={frame / fps} mouth={mouth}
+            coat={shot.coat ?? "#c8352e"} flip={!!walk && walk[1][0] < walk[0][0]}
+            style={{ position: "absolute", left: feet[0] - w / 2, top: feet[1] - h * (684 / 700), width: w, height: h }} />
+        );
+      })()}
       {d.v2 && (
         <>
-          <AbsoluteFill style={{ background: pal.tint }} />
+          {!d.photo && <AbsoluteFill style={{ background: pal.tint }} />}
           <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.38) 100%)" }} />
         </>
       )}

@@ -42,6 +42,9 @@ Built to fix low "stayed to watch" (43% on the old style). Rules live in `series
    - Frame 0 is a fast push-in while the topic object vanishes.
    - The longest shot is 2.2 s, and the camera gets more intense across the beats.
    - The last shot loops back to the first.
-5. **Render:** `COMP=Story3D DATA=public/story OUT=out3d SUF=-3d node render.mjs v2-<slug>`.
+5. **Backdrops (once):** from `3d/`, run `python3 fetch_backdrops.py`. It downloads the 9 free CC0 Poly Haven 360° photos into `public/hdri/` (about 67 MB, not stored in git).
+6. **Render:** `COMP=Story3D DATA=public/story OUT=out3d SUF=-3d node render.mjs v2-<slug>`.
+
+v2 videos use a 2D cartoon narrator (`src/three/Guy2D.tsx`) over real 360° photo backdrops (`src/three/Cartoon.tsx`). He is placed where a 3D character would stand, so he follows every camera move. Each shot faces a different direction inside the panorama.
 
 `meta.json` has `version: "hook-v2"`, the chosen hook, the 2 other hooks with scores, the length and the voice settings. Compare "stayed to watch" for these videos against the 43% baseline.
