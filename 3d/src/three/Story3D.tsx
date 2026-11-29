@@ -52,6 +52,7 @@ export type Shot = {
   hat?: "top" | "cap" | "none" | "straw";
   coat?: string;
   held?: string; // emoji held in hand
+  flash?: boolean; // hook-v2: white flash at the start of the shot
 };
 export type StoryData = {
   id: string;
@@ -60,6 +61,10 @@ export type StoryData = {
   shots: Shot[];
   words: { w: string; start: number; end: number }[];
   mouth: number[];
+  // hook-v2 videos only (gen_story.build_v2); older videos render exactly as before
+  v2?: boolean;
+  hook?: { text: string; end: number };
+  label?: string;
 };
 
 const fonts = loadFont({
@@ -424,6 +429,90 @@ const Captions: React.FC<{ words: StoryData["words"]; t: number }> = ({
   );
 };
 
+// ---------------- hook-v2 overlays ----------------
+// Safe zone: platform UI covers roughly the bottom 25% and the right ~140 px, so text stays
+// between y=150 and y=1250 and is shifted slightly left of centre.
+const SAFE_LEFT = 50;
+const SAFE_WIDTH = 900;
+const isKey = (w: string) => /\d|%|\$/.test(w);
+
+const keyIndex = (ws: string[]) => {
+  const num = ws.findIndex(isKey);
+  if (num >= 0) return num;
+  let best = -1;
+  ws.forEach((w, i) => {
+    if (w.replace(/[^A-Za-z]/g, "").length >= 5 && (best < 0 || w.length > ws[best].length)) best = i;
+  });
+  return best;
+};
+
+const textStyle: React.CSSProperties = {
+  fontFamily: "InterDisplay",
+  fontWeight: 900,
+  WebkitTextStroke: "14px #111",
+  paintOrder: "stroke fill",
+  letterSpacing: -1,
+  lineHeight: 1.05,
+};
+
+// The hook line is on screen from frame 0, slamming in from 1.5x, until it has been spoken.
+const HookSlam: React.FC<{ text: string; end: number; t: number; frame: number }> = ({ text, end, t, frame }) => {
+  if (t > end + 0.2) return null;
+  const scale = interpolate(frame, [0, 5], [1.5, 1], { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
+  const shake = frame < 8 ? Math.sin(frame * 2.3) * (8 - frame) * 1.5 : 0;
+  const ws = text.split(" ");
+  const k = keyIndex(ws);
+  return (
+    <div style={{ ...textStyle, position: "absolute", top: 300, left: SAFE_LEFT, width: SAFE_WIDTH, textAlign: "center",
+      fontSize: 104, color: "#fff", transform: `translateX(${shake}px) scale(${scale})` }}>
+      {ws.map((w, i) => (
+        <span key={i} style={{ color: i === k ? "#FFD23F" : "#fff" }}>{w}{i < ws.length - 1 ? " " : ""}</span>
+      ))}
+    </div>
+  );
+};
+
+type Chunk = { words: string[]; start: number };
+const chunkWords = (words: StoryData["words"], after: number): Chunk[] => {
+  const out: Chunk[] = [];
+  let cur: Chunk | null = null;
+  for (const w of words) {
+    if (w.start < after) continue;
+    if (!cur || cur.words.length >= 3) {
+      cur = { words: [], start: w.start };
+      out.push(cur);
+    }
+    cur.words.push(w.w);
+    if (/[.,!?]$/.test(w.w)) cur = null; // break at punctuation
+  }
+  return out;
+};
+
+// After the hook: 1-3 words at a time, key word (number or longest word) in yellow, in the safe zone.
+const ChunkCaptions: React.FC<{ chunks: Chunk[]; t: number }> = ({ chunks, t }) => {
+  const i = chunks.findIndex((c, j) => t >= c.start && t < (chunks[j + 1]?.start ?? c.start + 1.6));
+  if (i < 0) return null;
+  const c = chunks[i];
+  const k = keyIndex(c.words);
+  const pop = interpolate(t - c.start, [0, 0.07], [0.85, 1], { extrapolateRight: "clamp" });
+  return (
+    <div style={{ ...textStyle, position: "absolute", top: 1040, left: SAFE_LEFT, width: SAFE_WIDTH, textAlign: "center",
+      fontSize: 96, transform: `scale(${pop})` }}>
+      {c.words.map((w, j) => (
+        <span key={j} style={{ color: j === k ? "#FFD23F" : "#fff" }}>{w.replace(/[.,!]$/, "")}{j < c.words.length - 1 ? " " : ""}</span>
+      ))}
+    </div>
+  );
+};
+
+const TopicLabel: React.FC<{ text: string }> = ({ text }) => (
+  <div style={{ position: "absolute", top: 170, left: SAFE_LEFT, width: SAFE_WIDTH, display: "flex", justifyContent: "center" }}>
+    <div style={{ fontFamily: "InterDisplay", fontWeight: 900, fontSize: text.length > 32 ? 32 : 40, whiteSpace: "nowrap",
+      color: "#fff", background: "rgba(0,0,0,0.5)",
+      padding: "10px 26px", borderRadius: 40, letterSpacing: 0.5 }}>{text}</div>
+  </div>
+);
+
 export const Story3D: React.FC<StoryData> = (d) => {
   useAssetsReady();
   const frame = useCurrentFrame();
@@ -450,9 +539,12 @@ export const Story3D: React.FC<StoryData> = (d) => {
     : (shot.heading ?? 0);
   const pose = shot.pose2 && k >= (shot.poseAt ?? 0.5) ? shot.pose2 : shot.pose;
   const mouth = d.mouth[Math.min(frame, d.mouth.length - 1)] ?? 0;
-  const fade = interpolate(local, [0, 4], [0, 1], {
-    extrapolateRight: "clamp",
-  });
+  // v1 dips to black between shots; v2 uses hard cuts (no black frames) plus a flash on the hook
+  const fade = d.v2
+    ? 1
+    : interpolate(local, [0, 4], [0, 1], { extrapolateRight: "clamp" });
+  const flash = d.v2 && shot.flash ? interpolate(local, [0, 6], [0.5, 0], { extrapolateRight: "clamp" }) : 0;
+  const chunks = React.useMemo(() => (d.v2 ? chunkWords(d.words, (d.hook?.end ?? 0) + 0.05) : []), [d]);
   const [top, bottom] = SKY[shot.set];
 
   return (
@@ -496,7 +588,16 @@ export const Story3D: React.FC<StoryData> = (d) => {
         ))}
       </ThreeCanvas>
       <AbsoluteFill style={{ background: "#000", opacity: 1 - fade }} />
-      <Captions words={d.words} t={frame / fps} />
+      {flash > 0 && <AbsoluteFill style={{ background: "#fff", opacity: flash }} />}
+      {d.v2 ? (
+        <>
+          {d.label && <TopicLabel text={d.label} />}
+          {d.hook && <HookSlam text={d.hook.text} end={d.hook.end} t={frame / fps} frame={frame} />}
+          <ChunkCaptions chunks={chunks} t={frame / fps} />
+        </>
+      ) : (
+        <Captions words={d.words} t={frame / fps} />
+      )}
       <Audio src={staticFile(d.audio)} />
     </AbsoluteFill>
   );

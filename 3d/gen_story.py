@@ -179,6 +179,95 @@ def build(vid):
             "words": d["words"], "mouth": d["mouth"]}
 
 
+# ---------------- hook-v2 ----------------
+MAX_SHOT = 66  # frames (2.2 s): never hold one shot longer than this
+CAMS_V2 = dict(CAMS,
+    slam={"from": [0, 1.75, 3.6], "to": [0, 1.62, 2.15], "look": [0, 1.5, 0], "fov": 50},
+    whip={"from": [3.2, 1.9, 2.6], "to": [-1.2, 1.7, 2.4], "look": [0, 1.4, 0], "lookTo": [0, 1.5, 0]},
+    rise={"from": [0, 0.5, 2.6], "to": [0, 2.9, 4.2], "look": [0, 1.6, 0]},
+)
+# camera moves from calm to aggressive as the stakes escalate
+ESCALATE = [["dolly", "orbitL", "low"], ["orbitR", "crane", "walkcam"], ["push", "whip", "rise", "low"],
+            ["slam", "whip", "push"]]
+
+
+def lift(cam, dy=0.6):
+    """Aim the camera higher so the character sits low in frame, leaving the top clear for the hook text."""
+    c = dict(cam, look=[cam["look"][0], cam["look"][1] + dy, cam["look"][2]])
+    if "lookTo" in cam:
+        c["lookTo"] = [cam["lookTo"][0], cam["lookTo"][1] + dy, cam["lookTo"][2]]
+    return c
+
+
+def split_frames(f0, dur):
+    n = max(1, -(-dur // MAX_SHOT))
+    edges = [f0 + round(dur * i / n) for i in range(n + 1)]
+    return [(a, b - a) for a, b in zip(edges, edges[1:])]
+
+
+def build_v2(vid):
+    """Hook-v2 shot list: motion on frame 0, a cut at least every 2.2 s, escalating camera, looping end."""
+    d = json.load(open(f"{HERE}/public/data/{vid}.json"))
+    sets = CATS[category(vid)][0]
+    hat, coat = LOOKS[h(vid) % len(LOOKS)]
+    topic = d["emoji"] or "❓"
+    words = d["words"]
+    scenes = d["scenes"]
+    beats = [i for i, sc in enumerate(scenes) if sc["role"] == "beat"]
+    ring = [dict(ch=topic, pos=[1.3, 2.2, -0.3], s=0.75), dict(ch=topic, pos=[-1.4, 2.5, -0.6], s=0.65),
+            dict(ch=topic, pos=[0.2, 2.95, -1.0], s=0.6)]
+    shots = []
+    for i, sc in enumerate(scenes):
+        t0, t1 = sc["from"] / 30, (sc["from"] + sc["dur"]) / 30
+        said = " ".join(w["w"] for w in words if t0 <= w["start"] < t1)
+        es = emojis_for(f'{sc["kicker"]} {sc["headline"]} {said}', topic)
+        pose = mood_pose(sc["mood"])
+        st = sets[0] if sc["role"] in ("hook", "closer") else sets[(i % (len(sets) - 1)) + 1]
+        base = dict(set=st, hat=hat, coat=coat)
+        parts = split_frames(sc["from"], sc["dur"])
+        if sc["role"] == "hook":
+            # frame 0: fast push-in on an already-shocked face while the topic objects vanish (~0.4 s)
+            f0, f1 = sc["from"], sc["from"] + sc["dur"]
+            cut = min(f0 + 26, f0 + sc["dur"] // 2)
+            parts = [(f0, cut - f0)] + split_frames(cut, f1 - cut)
+            seq = [dict(base, pose="shock", cam=lift(CAMS_V2["slam"]), flash=True,
+                        props=[dict(p, anim="poof") for p in ring])]
+            seq += [dict(base, pose="shock", pose2="sad", poseAt=0.6, heading=0.2,
+                         cam=lift(CAMS_V2[["whip", "orbitR", "push"][j % 3]])) for j in range(len(parts) - 1)]
+        elif sc["role"] == "closer":
+            # end on the opening composition with the objects back, so the loop into frame 0 is seamless
+            seq = [dict(base, pose="think", cam=CAMS_V2[["orbitL", "dolly"][j % 2]],
+                        props=[dict(ch="❓", pos=[1.1, 2.6, 0], s=0.6, anim="float")]) for j in range(len(parts) - 1)]
+            seq.append(dict(base, pose="shock", cam=lift({"from": [0, 1.8, 4.4], "to": CAMS_V2["slam"]["from"],
+                                                          "look": [0, 1.5, 0], "fov": 50}),
+                            props=[dict(p, anim="grow") for p in ring]))
+        else:
+            level = 0 if sc["role"] == "setup" else 1 + min(2, (beats.index(i) * 3) // max(1, len(beats)))
+            seq = []
+            for j in range(len(parts)):
+                seed = h(vid + str(i) + str(j))
+                cam = CAMS_V2[ESCALATE[level][seed % len(ESCALATE[level])]]
+                neg = pose in ("sad", "shock")
+                sh = dict(base, pose=pose if j % 2 == 0 else ("think" if pose == "point" else pose),
+                          heading=[0, 0.3, -0.3][seed % 3], cam=cam,
+                          props=spread(es[:3] if j % 2 == 0 else es[:2], anim="grow" if j % 2 == 0 else
+                                       ("shrink" if neg else "float"), s=0.7 if j % 2 == 0 else 0.6))
+                if cam is CAMS_V2["walkcam"] and pose != "shock":
+                    sh["pose"], sh["walk"] = "walk", [[1.4, -1.2], [0, 0.6]]
+                if st == "store":
+                    sh["fill"] = [0.7, 0.3] if neg else [1, 1]
+                if st == "meadow" and neg:
+                    sh["wilt"] = [0, 1]
+                if pose == "cheer" and j == 0:
+                    sh["held"] = es[0]
+                seq.append(sh)
+        for sh, (f, n) in zip(seq, parts):
+            sh.update({"from": f, "dur": n})
+            shots.append(sh)
+    return {"id": vid, "durationInFrames": d["durationInFrames"], "audio": d["audio"], "shots": shots,
+            "words": words, "mouth": d["mouth"], "v2": True, "hook": d["hook"], "label": d["label"]}
+
+
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     ids = args or sorted(os.path.basename(p)[:-5] for p in glob.glob(f"{HERE}/public/data/*.json"))
@@ -189,5 +278,6 @@ if __name__ == "__main__":
         out = f"{HERE}/public/story/{vid}.json"
         if os.path.exists(out) and "--force" not in sys.argv:
             continue
-        json.dump(build(vid), open(out, "w"), ensure_ascii=False, separators=(",", ":"))
+        is_v2 = json.load(open(f"{HERE}/public/data/{vid}.json")).get("v2")
+        json.dump((build_v2 if is_v2 else build)(vid), open(out, "w"), ensure_ascii=False, separators=(",", ":"))
     print("stories:", len(glob.glob(f"{HERE}/public/story/*.json")))
