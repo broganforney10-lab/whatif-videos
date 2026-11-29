@@ -180,7 +180,7 @@ def build(vid):
 
 
 # ---------------- hook-v2 ----------------
-MAX_SHOT = 66  # frames (2.2 s): never hold one shot longer than this
+MAX_SHOT = 90  # frames (3 s): never hold one shot longer than this
 CAMS_V2 = dict(CAMS,
     slam={"from": [0, 1.75, 3.6], "to": [0, 1.62, 2.15], "look": [0, 1.5, 0], "fov": 50},
     whip={"from": [3.2, 1.9, 2.6], "to": [-1.2, 1.7, 2.4], "look": [0, 1.4, 0], "lookTo": [0, 1.5, 0]},
@@ -189,13 +189,21 @@ CAMS_V2 = dict(CAMS,
     tele={"from": [-2.5, 1.8, 15], "to": [2.5, 1.7, 14], "look": [0, 1.5, 0], "fov": 16},
     ground={"from": [-1.6, 0.3, 2.3], "to": [1.4, 0.35, 2.6], "look": [0, 1.9, 0], "fov": 68},
     topdown={"from": [0.6, 5.2, 4.2], "to": [-0.4, 4.6, 3.6], "look": [0, 1.2, 0], "fov": 44},  # high angle, face visible
-    dutch={"from": [1.3, 1.7, 3.8], "to": [0.5, 1.65, 2.6], "look": [0, 1.6, 0], "roll": 0.2},
-    dutchL={"from": [-1.3, 1.7, 3.8], "to": [-0.5, 1.65, 2.6], "look": [0, 1.6, 0], "roll": -0.2},
+    dutch={"from": [1.3, 1.7, 3.8], "to": [0.5, 1.65, 2.6], "look": [0, 1.6, 0], "roll": 0.07},
+    dutchL={"from": [-1.3, 1.7, 3.8], "to": [-0.5, 1.65, 2.6], "look": [0, 1.6, 0], "roll": -0.07},
 )
+
+
+def soften(cam, f=0.45):
+    """Shorten a camera move to a fraction of its travel: slow, steady glides instead of whips."""
+    c = dict(cam, to=[a + (b - a) * f for a, b in zip(cam["from"], cam["to"])])
+    if "lookTo" in cam:
+        c["lookTo"] = [a + (b - a) * f for a, b in zip(cam["look"], cam["lookTo"])]
+    return c
 # camera moves from calm to aggressive as the stakes escalate
 ESCALATE = [["wide", "dolly", "tele", "orbitL"], ["orbitR", "crane", "walkcam", "ground", "topdown", "tele"],
             ["push", "whip", "rise", "dutch", "ground", "dutchL"], ["slam", "whip", "dutch", "dutchL", "push"]]
-SHAKE = [0, 0, 0.015, 0.03]  # handheld shake grows with the stakes
+SHAKE = [0, 0, 0, 0]  # no handheld shake: it read as shaky footage
 PALETTE_NAMES = ["day", "golden", "dusk"]
 
 
@@ -238,15 +246,15 @@ def build_v2(vid):
         if sc["role"] == "hook":
             # frame 0: fast push-in on an already-shocked face while the topic objects vanish (~0.4 s)
             f0, f1 = sc["from"], sc["from"] + sc["dur"]
-            cut = min(f0 + 26, f0 + sc["dur"] // 2)
+            cut = min(f0 + 45, f0 + sc["dur"] // 2)
             parts = [(f0, cut - f0)] + split_frames(cut, f1 - cut)
-            seq = [dict(base, pose="shock", cam=lift(CAMS_V2["slam"]), flash=True,
+            seq = [dict(base, pose="shock", cam=lift(soften(CAMS_V2["slam"], 0.7)), flash=True,
                         props=[dict(p, anim="poof") for p in ring])]
             seq += [dict(base, pose="shock", pose2="sad", poseAt=0.6, heading=0.2,
-                         cam=lift(CAMS_V2[["whip", "orbitR", "push"][j % 3]])) for j in range(len(parts) - 1)]
+                         cam=lift(soften(CAMS_V2[["whip", "orbitR", "push"][j % 3]]))) for j in range(len(parts) - 1)]
         elif sc["role"] == "closer":
             # end on the opening composition with the objects back, so the loop into frame 0 is seamless
-            seq = [dict(base, pose="think", cam=CAMS_V2[["orbitL", "dolly"][j % 2]],
+            seq = [dict(base, pose="think", cam=soften(CAMS_V2[["orbitL", "dolly"][j % 2]]),
                         props=[dict(ch="❓", pos=[1.1, 2.6, 0], s=0.6, anim="float")]) for j in range(len(parts) - 1)]
             seq.append(dict(base, pose="shock", cam=lift({"from": [0, 1.8, 4.4], "to": CAMS_V2["slam"]["from"],
                                                           "look": [0, 1.5, 0], "fov": 50}),
@@ -261,7 +269,7 @@ def build_v2(vid):
                     cam = CAMS_V2[ESCALATE[level][(seed + 1) % len(ESCALATE[level])]]
                 neg = pose in ("sad", "shock")
                 sh = dict(base, pose=pose if j % 2 == 0 else ("think" if pose == "point" else pose),
-                          heading=[0, 0.3, -0.3][seed % 3], cam=cam,
+                          heading=[0, 0.3, -0.3][seed % 3], cam=soften(cam),
                           props=spread(es[:3] if j % 2 == 0 else es[:2], anim="grow" if j % 2 == 0 else
                                        ("shrink" if neg else "float"), s=0.7 if j % 2 == 0 else 0.6))
                 if SHAKE[level]:

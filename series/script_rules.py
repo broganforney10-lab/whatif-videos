@@ -12,8 +12,8 @@ VERSION = "hook-v2"
 BANNED_OPENERS = ("what if", "imagine", "let's", "lets ", "hey", "hi ", "hello", "welcome", "today",
                   "ever wondered", "did you know", "so ", "okay", "in this video")
 GENERIC_CLOSERS = ("like and subscribe", "follow for more", "subscribe for more", "comment below")
-WORDS_PER_SEC = 2.9          # Kokoro am_michael at speed ~1.1, measured on the 130-topic series
-GAP = 0.18                   # silence between lines (seconds)
+WORDS_PER_SEC = 2.65         # Kokoro am_michael at speed ~1.0 (measured on the v2 test videos)
+GAP = 0.4                    # pause between lines (seconds): room to breathe
 MIN_LEN, MAX_LEN = 20, 40    # target video length (seconds)
 
 

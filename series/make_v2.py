@@ -24,7 +24,7 @@ from topics_v2 import V2  # noqa: E402
 
 BUILD = f"{HERE}/build_v2"
 CHANNEL = "What If It Vanished"
-HOOK_SPEED, BODY_SPEED = 1.15, 1.10
+HOOK_SPEED, BODY_SPEED = 1.08, 1.0
 LEAD, TAIL = 0.05, 0.8  # silence before the hook / after the last line (seconds)
 
 
