@@ -73,6 +73,7 @@ ol{padding-left:20px}li{margin:6px 0}code{overflow-wrap:anywhere;background:rgba
     <summary>Settings</summary>
     <label>Session length <select id="len"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option></select></label>
     <label>Difficulty <select id="diff"><option value="0.6">Easy</option><option value="1">Normal</option><option value="1.5">Hard</option></select></label>
+    <p class="note">Difficulty changes apply from the next exercise.</p>
     <label>Gets harder each session today <select id="ramp"><option value="1">Yes</option><option value="0">No</option></select></label>
   </details>
 
@@ -146,11 +147,10 @@ function render(){
   if(a.dataset.v!==v){a.dataset.v=v;
     if(f>=1)a.innerHTML='<button id="go">Done! Unlock '+S.len+' minutes</button>';
     else if(running)a.innerHTML='<button disabled>'+(e.hold?'Holding…':'Working…')+'</button><div class="row"><button class="ghost" id="pause">Pause</button></div>';
-    else a.innerHTML='<button id="start">'+(work>0?'Resume':'Start')+'</button><div class="row"><button class="ghost" id="swap">Swap exercise</button></div>';
+    else a.innerHTML='<button id="start">'+(work>0?'Resume':'Start')+'</button>';
     const b=k=>$(k);
     if(b('start'))b('start').onclick=()=>{running=true;last=Date.now();render()};
     if(b('pause'))b('pause').onclick=()=>{running=false;render()};
-    if(b('swap'))b('swap').onclick=()=>{S.cur=pick();work=0;save();render()};
     if(b('go'))b('go').onclick=unlock;
   }
   if(running&&!e.hold&&f<1)$('big').textContent=fmt(need-work);
@@ -175,7 +175,7 @@ document.addEventListener('visibilitychange',()=>{last=Date.now();if(document.hi
 
 $('len').value=S.len;$('diff').value=S.diff;$('ramp').value=S.ramp;
 $('len').onchange=e=>{S.len=+e.target.value;save();render()};
-$('diff').onchange=e=>{S.diff=+e.target.value;S.cur=null;work=0;running=false;save();render()};
+$('diff').onchange=e=>{S.diff=+e.target.value;save()};
 $('ramp').onchange=e=>{S.ramp=+e.target.value;save()};
 save();render();setInterval(tick,250);
 }
